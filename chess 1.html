@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cờ Vua Học Tập AI</title>
+<style>
+    /* CSS: Phần trang trí - Giúp bàn cờ đẹp như ảnh */
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background-color: #302e2b; /* Màu nền tối chuyên nghiệp */
+        color: white;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-height: 100vh;
+        margin: 0;
+        padding: 20px;
+    }
+
+    h1 { margin-bottom: 10px; }
+
+    /* Controls: Khu vực nút bấm */
+    .controls {
+        margin-bottom: 20px;
+        display: flex;
+        gap: 10px;
+    }
+
+    button {
+        padding: 10px 20px;
+        font-size: 16px;
+        cursor: pointer;
+        background-color: #81b64c;
+        border: none;
+        color: white;
+        border-radius: 5px;
+        font-weight: bold;
+        transition: transform 0.1s;
+    }
+    
+    button:active { transform: scale(0.95); }
+    button.reset { background-color: #d9534f; }
+
+    /* Status: Hiển thị lượt đi */
+    #status {
+        margin-bottom: 15px;
+        font-size: 1.2rem;
+        font-weight: bold;
+    }
+
+    /* BOARD: Bàn cờ chính */
+    #chessboard {
+        display: grid;
+        grid-template-columns: repeat(8, 60px); /* 8 cột, mỗi cột 60px */
+        grid-template-rows: repeat(8, 60px);    /* 8 hàng */
+        border: 5px solid #302e2b;
+        user-select: none; /* Không cho bôi đen text */
+    }
+
+    /* SQUARE: Từng ô cờ */
+    .square {
+        width: 60px;
+        height: 60px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        position: relative;
+    }
+
+    /* MÀU SẮC BÀN CỜ - GIỐNG ẢNH BẠN GỬI */
+    .white-square { background-color: #eeeed2; color: #769656; } /* Màu kem */
+    .black-square { background-color: #769656; color: #eeeed2; } /* Màu xanh */
+
+    /* Highlight: Khi chọn quân hoặc nước đi hợp lệ */
+    .selected { background-color: #baca44 !important; } /* Màu vàng chanh khi chọn */
+    .possible-move::after {
+        content: '';
+        width: 15px;
+        height: 15px;
+        background-color: rgba(0,0,0,0.2);
+        border-radius: 50%;
+        position: absolute;
+    }
+    
+    /* PIECES: Quân cờ */
+    .piece {
+        font-size: 45px; /* Kích thước quân cờ */
+        cursor: pointer;
+        transition: transform 0.2s;
+        /* Dùng text-shadow để tạo viền cho quân cờ nổi bật hơn */
+        filter: drop-shadow(0 2px 2px rgba(0,0,0,0.3));
+    }
+    
+    .piece.white { color: #fff; text-shadow: 0 0 2px #000; }
+    .piece.black { color: #333; text-shadow: 0 0 1px #fff; }
+
+    /* Responsive cho điện thoại */
+    @media (max-width: 600px) {
+        #chessboard {
+            grid-template-columns: repeat(8, 11vw);
+            grid-template-rows: repeat(8, 11vw);
+        }
+        .square { width: 11vw; height: 11vw; }
+        .piece { font-size: 8vw; }
+    }
+</style>
+</head>
+<body>
+
+    <h1>Cờ Vua AI Cơ Bản</h1>
+    
+    <div id="status">Lượt của: Trắng</div>
+
+    <div class="controls">
+        <button onclick="setMode('pvp')">Người đấu Người</button>
+        <button onclick="setMode('bot')">Người đấu Bot (Dễ)</button>
+        <button class="reset" onclick="resetGame()">Chơi lại</button>
+    </div>
+
+    <div id="chessboard"></div>
+
+<script>
+    // --- PHẦN 1: DỮ LIỆU & KHỞI TẠO (DATA STRUCTURES) ---
+    
+    // Biểu diễn bàn cờ bằng Mảng 2 chiều (Array). 
+    // Chữ hoa là quân Trắng, chữ thường là quân Đen.
+    // r=Rook(Xe), n=Knight(Mã), b=Bishop(Tượng), q=Queen(Hậu), k=King(Vua), p=Pawn(Tốt)
+    const initialLayout = [
+        ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'],
+        ['p', 'p', 'p', 'p', 'p', 'p', 'p', 'p'],
+        ['', '', '', '', '', '', '', ''],
+        ['', '', '', '', '', '', '', ''],
+        ['', '', '', '', '', '', '', ''],
+        ['', '', '', '', '', '', '', ''],
+        ['P', 'P', 'P', 'P', 'P', 'P', 'P', 'P'],
+        ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R']
+    ];
+
+    // Map ký tự sang biểu tượng Unicode đẹp mắt
+    const piecesMap = {
+        'k': '♚', 'q': '♛', 'r': '♜', 'b': '♝', 'n': '♞', 'p': '♟', // Đen
+        'K': '♚', 'Q': '♛', 'R': '♜', 'B': '♝', 'N': '♞', 'P': '♟'  // Trắng (Dùng cùng icon, chỉnh màu bằng CSS)
+    };
+
+    let board = [];
+    let currentPlayer = 'white'; // 'white' hoặc 'black'
+    let selectedSquare = null;   // Ô đang chọn (ví dụ: {r: 6, c: 4})
+    let gameMode = 'pvp';        // 'pvp' hoặc 'bot'
+    let isGameOver = false;
+
+    // --- PHẦN 2: HÀM XỬ LÝ GIAO DIỆN (RENDER LOGIC) ---
+
+    function initGame() {
+        // Sao chép layout ban đầu vào board
+        board = JSON.parse(JSON.stringify(initialLayout));
+        currentPlayer = 'white';
+        isGameOver = false;
+        selectedSquare = null;
+        updateStatus();
+        drawBoard();
+    }
+
+    function drawBoard() {
+        const boardEl = document.getElementById('chessboard');
+        boardEl.innerHTML = ''; // Xóa bàn cờ cũ
+
+        for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+                const square = document.createElement('div');
+                square.className = `square ${(r + c) % 2 === 0 ? 'white-square' : 'black-square'}`;
+                square.dataset.r = r;
+                square.dataset.c = c;
+
+                // Nếu có quân cờ
+                if (board[r][c]) {
+                    const pieceCode = board[r][c];
+                    const pieceEl = document.createElement('div');
+                    pieceEl.className = `piece ${isWhite(pieceCode) ? 'white' : 'black'}`;
+                    pieceEl.innerText = piecesMap[pieceCode];
+                    square.appendChild(pieceEl);
+                }
+
+                // Highlight ô đang chọn
+                if (selectedSquare && selectedSquare.r === r && selectedSquare.c === c) {
+                    square.classList.add('selected');
+                }
+
+                // Highlight nước đi hợp lệ
+                if (selectedSquare) {
+                    const moves = getValidMoves(selectedSquare.r, selectedSquare.c);
+                    if (moves.some(m => m.r === r && m.c === c)) {
+                        square.classList.add('possible-move');
+                    }
+                }
+
+                square.onclick = () => handleClick(r, c);
+                boardEl.appendChild(square);
+            }
+        }
+    }
+
+    // --- PHẦN 3: LOGIC TRÒ CHƠI (GAME LOGIC) ---
+
+    function isWhite(piece) { return piece === piece.toUpperCase(); }
+    function isBlack(piece) { return piece === piece.toLowerCase(); }
+    
+    function handleClick(r, c) {
+        if (isGameOver) return;
+        if (gameMode === 'bot' && currentPlayer === 'black') return; // Không cho click khi lượt Bot
+
+        const clickedPiece = board[r][c];
+        const isPlayersPiece = clickedPiece && (currentPlayer === 'white' ? isWhite(clickedPiece) : isBlack(clickedPiece));
+
+        // 1. Nếu click vào quân mình -> Chọn quân
+        if (isPlayersPiece) {
+            selectedSquare = { r, c };
+            drawBoard();
+            return;
+        }
+
+        // 2. Nếu đã chọn quân và click vào ô khác -> Thử di chuyển
+        if (selectedSquare) {
+            const validMoves = getValidMoves(selectedSquare.r, selectedSquare.c);
+            const move = validMoves.find(m => m.r === r && m.c === c);
+
+            if (move) {
+                makeMove(selectedSquare, { r, c });
+            } else {
+                // Click vào ô trống vô nghĩa thì bỏ chọn
+                selectedSquare = null;
+                drawBoard();
+            }
+        }
+    }
+
+    function makeMove(from, to) {
+        // Di chuyển quân trong dữ liệu
+        board[to.r][to.c] = board[from.r][from.c];
+        board[from.r][from.c] = '';
+        
+        // Phong Tốt (Đơn giản hóa: Tự động biến thành Hậu)
+        if (board[to.r][to.c] === 'P' && to.r === 0) board[to.r][to.c] = 'Q';
+        if (board[to.r][to.c] === 'p' && to.r === 7) board[to.r][to.c] = 'q';
+
+        // Đổi lượt
+        currentPlayer = currentPlayer === 'white' ? 'black' : 'white';
+        selectedSquare = null;
+        updateStatus();
+        drawBoard();
+
+        // Kích hoạt Bot nếu cần
+        if (gameMode === 'bot' && currentPlayer === 'black' && !isGameOver) {
+            setTimeout(botPlay, 500); // Đợi 0.5s cho tự nhiên
+        }
+    }
+
+    function updateStatus() {
+        const statusEl = document.getElementById('status');
+        if (isGameOver) {
+            statusEl.innerText = "Trò chơi kết thúc!";
+        } else {
+            statusEl.innerText = `Lượt của: ${currentPlayer === 'white' ? 'Trắng' : 'Đen (Bot)'}`;
+        }
+    }
+
+    // --- PHẦN 4: LUẬT DI CHUYỂN (ALGORITHMS - RULES) ---
+    // Đây là phần khó nhất, tôi viết giản lược để bạn dễ hiểu logic
+
+    function getValidMoves(r, c) {
+        const piece = board[r][c];
+        if (!piece) return [];
+        const type = piece.toLowerCase();
+        let moves = [];
+
+        // Logic hướng đi của từng loại quân
+        // Tốt (Pawn)
+        if (type === 'p') {
+            const direction = isWhite(piece) ? -1 : 1; // Trắng đi lên (-1), Đen đi xuống (+1)
+            const startRow = isWhite(piece) ? 6 : 1;
+            
+            // Đi thẳng 1 ô
+            if (isValidPos(r + direction, c) && board[r + direction][c] === '') {
+                moves.push({ r: r + direction, c: c });
+                // Đi thẳng 2 ô (nếu ở vạch xuất phát)
+                if (r === startRow && board[r + direction*2][c] === '') {
+                    moves.push({ r: r + direction*2, c: c });
+                }
+            }
+            // Ăn chéo
+            [[direction, 1], [direction, -1]].forEach(([dr, dc]) => {
+                if (isValidPos(r + dr, c + dc)) {
+                    const target = board[r + dr][c + dc];
+                    if (target && isEnemy(piece, target)) moves.push({ r: r + dr, c: c + dc });
+                }
+            });
+        }
+
+        // Xe (Rook), Tượng (Bishop), Hậu (Queen)
+        // Chúng dùng logic "Trượt" (Sliding)
+        const directions = {
+            'r': [[0, 1], [0, -1], [1, 0], [-1, 0]], // Ngang dọc
+            'b': [[1, 1], [1, -1], [-1, 1], [-1, -1]], // Chéo
+            'q': [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]] // Cả hai
+        };
+
+        if (['r', 'b', 'q'].includes(type)) {
+            directions[type].forEach(([dr, dc]) => {
+                let i = 1;
+                while (true) {
+                    const nr = r + dr * i, nc = c + dc * i;
+                    if (!isValidPos(nr, nc)) break;
+                    const target = board[nr][nc];
+                    if (target === '') {
+                        moves.push({ r: nr, c: nc });
+                    } else {
+                        if (isEnemy(piece, target)) moves.push({ r: nr, c: nc });
+                        break; // Gặp quân cản là dừng
+                    }
+                    i++;
+                }
+            });
+        }
+
+        // Mã (Knight) - Đi hình chữ L
+        if (type === 'n') {
+            const jumps = [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]];
+            jumps.forEach(([dr, dc]) => {
+                const nr = r + dr, nc = c + dc;
+                if (isValidPos(nr, nc)) {
+                    const target = board[nr][nc];
+                    if (target === '' || isEnemy(piece, target)) moves.push({ r: nr, c: nc });
+                }
+            });
+        }
+
+        // Vua (King) - Đi 1 ô mọi hướng
+        if (type === 'k') {
+            const steps = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
+            steps.forEach(([dr, dc]) => {
+                const nr = r + dr, nc = c + dc;
+                if (isValidPos(nr, nc)) {
+                    const target = board[nr][nc];
+                    if (target === '' || isEnemy(piece, target)) moves.push({ r: nr, c: nc });
+                }
+            });
+        }
+
+        return moves;
+    }
+
+    function isValidPos(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+    function isEnemy(p1, p2) { 
+        if (!p1 || !p2) return false;
+        return isWhite(p1) !== isWhite(p2); 
+    }
+
+    // --- PHẦN 5: TRÍ TUỆ NHÂN TẠO (SIMPLE AI) ---
+    
+    function botPlay() {
+        // 1. Tìm tất cả các nước đi hợp lệ của quân Đen
+        let allMoves = [];
+        for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+                if (board[r][c] && isBlack(board[r][c])) {
+                    const moves = getValidMoves(r, c);
+                    moves.forEach(m => allMoves.push({ from: {r, c}, to: m }));
+                }
+            }
+        }
+
+        if (allMoves.length === 0) return; // Hết nước đi (Bot thua hoặc hòa)
+
+        // 2. Chiến thuật: "Ăn được là ăn" (Greedy Algorithm)
+        // Lọc ra các nước đi ăn được quân của đối phương
+        const captureMoves = allMoves.filter(move => {
+            const target = board[move.to.r][move.to.c];
+            return target !== ''; // Ô đích có quân -> Tức là ăn
+        });
+
+        let chosenMove;
+        if (captureMoves.length > 0) {
+            // Nếu có nước ăn quân, chọn ngẫu nhiên một trong số đó
+            chosenMove = captureMoves[Math.floor(Math.random() * captureMoves.length)];
+        } else {
+            // Nếu không, đi random
+            chosenMove = allMoves[Math.floor(Math.random() * allMoves.length)];
+        }
+
+        makeMove(chosenMove.from, chosenMove.to);
+    }
+
+    // --- ĐIỀU KHIỂN GAME ---
+    function setMode(mode) {
+        gameMode = mode;
+        resetGame();
+    }
+    
+    function resetGame() {
+        initGame();
+    }
+
+    // Chạy game lần đầu
+    initGame();
+
+</script>
+</body>
+</html>
